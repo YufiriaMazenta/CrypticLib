@@ -91,10 +91,8 @@ public class IconDisplay {
         if (lore != null)
             itemMeta.setLore(lore);
         MinecraftVersion current = MinecraftVersion.current();
-        if (current.afterOrEquals(MinecraftVersion.V1_14)) {
-            if (customModelData != null)
-                itemMeta.setCustomModelData(customModelData);
-        }
+        if (customModelData != null)
+            itemMeta.setCustomModelData(customModelData);
         if (current.afterOrEquals(MinecraftVersion.V1_21_2)) {
             itemMeta.setItemModel(itemModel);
         }
