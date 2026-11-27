@@ -8,6 +8,7 @@ import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.scheduler.task.FoliaTaskWrapper;
 import crypticlib.scheduler.task.BukkitTaskWrapper;
+import crypticlib.scheduler.task.CancelledTaskWrapper;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -71,18 +72,27 @@ public enum FoliaScheduler implements BukkitScheduler, LifecycleTask {
     }
 
     @Override
-    public BukkitTaskWrapper runOnEntity(@NonNull Entity entity, @NonNull Runnable task, @Nullable Runnable retriedTask) {
+    public BukkitTaskWrapper runOnEntity(@Nullable Entity entity, @NotNull Runnable task, @Nullable Runnable retriedTask) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntity");
+        }
         return wrapEntityTask(entity.getScheduler().run(plugin, runnableToConsumer(task), retriedTask));
     }
 
 
     @Override
-    public BukkitTaskWrapper runOnEntityLater(@NonNull Entity entity, @NonNull Runnable task, Runnable retriedTask, long delayTicks) {
+    public BukkitTaskWrapper runOnEntityLater(@Nullable Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntityLater");
+        }
         return wrapEntityTask(entity.getScheduler().runDelayed(plugin, runnableToConsumer(task), retriedTask, toSafeTick(delayTicks)));
     }
 
     @Override
-    public BukkitTaskWrapper runOnEntityTimer(@NotNull Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks, long periodTicks) {
+    public BukkitTaskWrapper runOnEntityTimer(@Nullable Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks, long periodTicks) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntityTimer");
+        }
         return trackRepeatingTask(wrapEntityTask(entity.getScheduler().runAtFixedRate(plugin, runnableToConsumer(task), retriedTask, toSafeTick(delayTicks), toSafeTick(periodTicks))));
     }
 
@@ -167,43 +177,6 @@ public enum FoliaScheduler implements BukkitScheduler, LifecycleTask {
         @Override
         public @NotNull Object platformTask() {
             return delegate.platformTask();
-        }
-    }
-
-    /**
-     * 用于实体已被移除时 EntityScheduler 返回 null 的场景: cancel() 为 no-op,
-     * isCancelled() 恒为 true, 表示该任务从未真正被调度。
-     */
-    private static final class CancelledTaskWrapper implements BukkitTaskWrapper {
-
-        private final Plugin plugin;
-
-        private CancelledTaskWrapper(Plugin plugin) {
-            this.plugin = plugin;
-        }
-
-        @Override
-        public void cancel() {
-        }
-
-        @Override
-        public boolean isCancelled() {
-            return true;
-        }
-
-        @Override
-        public @NotNull Plugin owner() {
-            return plugin;
-        }
-
-        @Override
-        public Integer taskId() {
-            throw new UnsupportedOperationException("Cancelled folia task can not get task id");
-        }
-
-        @Override
-        public @NotNull Object platformTask() {
-            throw new UnsupportedOperationException("Cancelled folia task has no platform task");
         }
     }
 

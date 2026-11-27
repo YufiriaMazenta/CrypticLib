@@ -62,7 +62,10 @@ public enum SpigotScheduler implements BukkitScheduler, LifecycleTask {
     }
 
     @Override
-    public BukkitTaskWrapper runOnEntity(@NonNull Entity entity, @NonNull Runnable task, @Nullable Runnable retriedTask) {
+    public BukkitTaskWrapper runOnEntity(@Nullable Entity entity, @NotNull Runnable task, @Nullable Runnable retriedTask) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntity");
+        }
         return sync(() -> {
             if (!entity.isValid()) {
                 if (retriedTask != null) {
@@ -75,7 +78,10 @@ public enum SpigotScheduler implements BukkitScheduler, LifecycleTask {
     }
 
     @Override
-    public BukkitTaskWrapper runOnEntityLater(@NonNull Entity entity, @NonNull Runnable task, Runnable retriedTask, long delayTicks) {
+    public BukkitTaskWrapper runOnEntityLater(@Nullable Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntityLater");
+        }
         UUID entityId = entity.getUniqueId();
         return syncLater(() -> {
             Entity currentEntity = Bukkit.getServer().getEntity(entityId);
@@ -90,7 +96,10 @@ public enum SpigotScheduler implements BukkitScheduler, LifecycleTask {
     }
 
     @Override
-    public BukkitTaskWrapper runOnEntityTimer(@NotNull Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks, long periodTicks) {
+    public BukkitTaskWrapper runOnEntityTimer(@Nullable Entity entity, @NotNull Runnable task, Runnable retriedTask, long delayTicks, long periodTicks) {
+        if (entity == null) {
+            return BukkitScheduler.nullEntityTask(plugin, "runOnEntityTimer");
+        }
         // Spigot 没有 Folia 的 EntityScheduler, 这里在每个周期检查实体有效性以逼近其语义:
         // 实体失效时取消定时任务并执行 retriedTask (Folia 的 retired 回调)。
         UUID entityId = entity.getUniqueId();
