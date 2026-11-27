@@ -6,7 +6,7 @@ import crypticlib.lifecycle.LifecycleTaskConfig;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
-import crypticlib.scheduler.task.FoliaTaskWrapper;
+import crypticlib.scheduler.task.RegionTaskWrapper;
 import crypticlib.scheduler.task.BukkitTaskWrapper;
 import crypticlib.scheduler.task.CancelledTaskWrapper;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
@@ -24,51 +24,51 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Folia平台的调度器
+ * 使用区域调度功能的调度器
  */
 @LifecycleTaskConfig(
     schedules = @LifecycleSchedule(phase = LifecyclePhase.INIT),
     platforms = PlatformSide.BUKKIT
 )
-public enum FoliaScheduler implements BukkitScheduler, LifecycleTask {
+public enum RegionScheduler implements BukkitScheduler, LifecycleTask {
 
     INSTANCE;
 
     private Plugin plugin;
     /**
      * 记录本调度器创建的 location/entity 定时任务, 供 cancelTasks 手动取消:
-     * Folia 的 RegionScheduler/EntityScheduler 不提供按插件取消的 API。
+     * RegionScheduler/EntityScheduler 不提供按插件取消的 API。
      */
     private final Set<BukkitTaskWrapper> regionEntityTasks = ConcurrentHashMap.newKeySet();
 
     @Override
     public BukkitTaskWrapper sync(@NotNull Runnable task) {
-        return new FoliaTaskWrapper(Bukkit.getGlobalRegionScheduler().run(plugin, runnableToConsumer(task)));
+        return new RegionTaskWrapper(Bukkit.getGlobalRegionScheduler().run(plugin, runnableToConsumer(task)));
     }
 
     @Override
     public BukkitTaskWrapper async(@NotNull Runnable task) {
-        return new FoliaTaskWrapper(Bukkit.getAsyncScheduler().runNow(plugin, runnableToConsumer(task)));
+        return new RegionTaskWrapper(Bukkit.getAsyncScheduler().runNow(plugin, runnableToConsumer(task)));
     }
 
     @Override
     public BukkitTaskWrapper syncLater(@NotNull Runnable task, long delayTicks) {
-        return new FoliaTaskWrapper(Bukkit.getGlobalRegionScheduler().runDelayed(plugin, runnableToConsumer(task), toSafeTick(delayTicks)));
+        return new RegionTaskWrapper(Bukkit.getGlobalRegionScheduler().runDelayed(plugin, runnableToConsumer(task), toSafeTick(delayTicks)));
     }
 
     @Override
     public BukkitTaskWrapper asyncLater(@NotNull Runnable task, long delayTicks) {
-        return new FoliaTaskWrapper(Bukkit.getAsyncScheduler().runDelayed(plugin, runnableToConsumer(task), toSafeTick(delayTicks) * 50, TimeUnit.MILLISECONDS));
+        return new RegionTaskWrapper(Bukkit.getAsyncScheduler().runDelayed(plugin, runnableToConsumer(task), toSafeTick(delayTicks) * 50, TimeUnit.MILLISECONDS));
     }
 
     @Override
     public BukkitTaskWrapper syncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        return new FoliaTaskWrapper(Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks)));
+        return new RegionTaskWrapper(Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks)));
     }
 
     @Override
     public BukkitTaskWrapper asyncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        return new FoliaTaskWrapper(Bukkit.getAsyncScheduler().runAtFixedRate(plugin, runnableToConsumer(task), toSafeTick(delayTicks) * 50, toSafeTick(periodTicks) * 50, TimeUnit.MILLISECONDS));
+        return new RegionTaskWrapper(Bukkit.getAsyncScheduler().runAtFixedRate(plugin, runnableToConsumer(task), toSafeTick(delayTicks) * 50, toSafeTick(periodTicks) * 50, TimeUnit.MILLISECONDS));
     }
 
     @Override
@@ -98,24 +98,24 @@ public enum FoliaScheduler implements BukkitScheduler, LifecycleTask {
 
     @Override
     public BukkitTaskWrapper runOnLocation(@NonNull Location location, @NotNull Runnable task) {
-        return new FoliaTaskWrapper(Bukkit.getRegionScheduler().run(plugin, location, runnableToConsumer(task)));
+        return new RegionTaskWrapper(Bukkit.getRegionScheduler().run(plugin, location, runnableToConsumer(task)));
     }
 
     @Override
     public BukkitTaskWrapper runOnLocationLater(@NonNull Location location, @NonNull Runnable task, long delayTicks) {
-        return new FoliaTaskWrapper(Bukkit.getRegionScheduler().runDelayed(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks)));
+        return new RegionTaskWrapper(Bukkit.getRegionScheduler().runDelayed(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks)));
     }
 
     @Override
     public BukkitTaskWrapper runOnLocationTimer(@NonNull Location location, @NotNull Runnable task, long delayTicks, long periodTicks) {
-        return trackRepeatingTask(new FoliaTaskWrapper(Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks))));
+        return trackRepeatingTask(new RegionTaskWrapper(Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks))));
     }
 
     @Override
     public void cancelTasks() {
         Bukkit.getGlobalRegionScheduler().cancelTasks(plugin);
         Bukkit.getAsyncScheduler().cancelTasks(plugin);
-        // Folia 的 RegionScheduler/EntityScheduler 不提供按插件取消的 API,
+        // RegionScheduler/EntityScheduler 不提供按插件取消的 API,
         // 手动取消本调度器记录的 location/entity 定时任务, 逼近 Spigot cancelTasks 的语义。
         for (BukkitTaskWrapper wrapper : regionEntityTasks) {
             wrapper.cancel();
@@ -132,7 +132,7 @@ public enum FoliaScheduler implements BukkitScheduler, LifecycleTask {
         if (scheduledTask == null) {
             return new CancelledTaskWrapper(plugin);
         }
-        return new FoliaTaskWrapper(scheduledTask);
+        return new RegionTaskWrapper(scheduledTask);
     }
 
     private BukkitTaskWrapper trackRepeatingTask(BukkitTaskWrapper wrapper) {

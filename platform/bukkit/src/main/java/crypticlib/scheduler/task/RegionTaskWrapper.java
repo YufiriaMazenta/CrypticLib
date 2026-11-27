@@ -4,11 +4,11 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
-public class FoliaTaskWrapper implements BukkitTaskWrapper {
+public class RegionTaskWrapper implements BukkitTaskWrapper {
 
     private final ScheduledTask scheduledTask;
 
-    public FoliaTaskWrapper(ScheduledTask scheduledTask) {
+    public RegionTaskWrapper(ScheduledTask scheduledTask) {
         this.scheduledTask = scheduledTask;
     }
 

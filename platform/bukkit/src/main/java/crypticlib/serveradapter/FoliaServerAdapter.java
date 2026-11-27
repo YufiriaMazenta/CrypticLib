@@ -1,6 +1,6 @@
 package crypticlib.serveradapter;
 
-import crypticlib.scheduler.FoliaScheduler;
+import crypticlib.scheduler.RegionScheduler;
 import crypticlib.scheduler.BukkitScheduler;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
@@ -25,7 +25,7 @@ public enum FoliaServerAdapter implements ServerAdapter {
     @Override
     @NotNull
     public BukkitScheduler scheduler() {
-        return FoliaScheduler.INSTANCE;
+        return RegionScheduler.INSTANCE;
     }
 
     @Override

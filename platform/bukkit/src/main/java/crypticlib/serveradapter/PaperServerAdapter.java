@@ -1,5 +1,6 @@
 package crypticlib.serveradapter;
 
+import crypticlib.scheduler.RegionScheduler;
 import crypticlib.scheduler.SpigotScheduler;
 import crypticlib.scheduler.BukkitScheduler;
 import org.bukkit.Location;
@@ -16,6 +17,17 @@ public enum PaperServerAdapter implements ServerAdapter {
 
     INSTANCE;
 
+    private final BukkitScheduler scheduler = initScheduler();
+
+    private BukkitScheduler initScheduler() {
+        try {
+            Class.forName("io.papermc.paper.threadedregions.scheduler.RegionScheduler");
+            return RegionScheduler.INSTANCE;
+        } catch (ClassNotFoundException e) {
+            return SpigotScheduler.INSTANCE;
+        }
+    }
+
     @Override
     @NotNull
     public ServerAdapter.ServerType type() {
@@ -25,13 +37,11 @@ public enum PaperServerAdapter implements ServerAdapter {
     @Override
     @NotNull
     public BukkitScheduler scheduler() {
-        return SpigotScheduler.INSTANCE;
+        return scheduler;
     }
 
     @Override
     public Future<Boolean> teleportEntity(@NotNull Entity entity, @NotNull Location location, PlayerTeleportEvent.@NotNull TeleportCause cause) {
-        //Paper 提供了真正的异步传送, 不能退回同步实现: 否则异步调用方会触发线程检查异常,
-        //且返回的 Future 语义与 ServerAdapter 声明的不一致
         return entity.teleportAsync(location, cause);
     }
 
