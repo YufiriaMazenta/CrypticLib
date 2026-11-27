@@ -24,7 +24,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -471,8 +470,7 @@ public class Menu implements InventoryHolder, DataHolder {
      * @param callback 回调函数，传入被打开的双亲页面，如果当前无双亲页面，则为空
      */
     public void openParentMenu(Consumer<Optional<Menu>> callback) {
-        //延迟到下个tick执行主要是防止一些时序问题导致的奇怪问题
-        CrypticLibBukkit.scheduler().sync(() -> {
+        CrypticLibBukkit.scheduler().runOnEntity(player().orElse(null), () -> {
             Menu parentMenu = parentMenu();
             if (parentMenu == null) {
                 callback.accept(Optional.empty());
