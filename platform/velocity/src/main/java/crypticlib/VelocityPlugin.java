@@ -145,7 +145,7 @@ public abstract class VelocityPlugin implements CrypticLibPlugin {
         configContainerMap.clear();
         VelocityCommandManager.INSTANCE.unregisterAll();
         proxyServer.getEventManager().unregisterListeners(this);
-        scheduler().cancelTasks();
+        scheduler().cancelAll();
         ReflectionHelper.clearAllCaches();
         whenDisable();
     }

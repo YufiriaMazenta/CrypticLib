@@ -1,6 +1,6 @@
 package crypticlib.serveradapter;
 
-import crypticlib.scheduler.RegionScheduler;
+import crypticlib.scheduler.RegionizedScheduler;
 import crypticlib.scheduler.SpigotScheduler;
 import crypticlib.scheduler.BukkitScheduler;
 import org.bukkit.Location;
@@ -22,7 +22,7 @@ public enum PaperServerAdapter implements ServerAdapter {
     private BukkitScheduler initScheduler() {
         try {
             Class.forName("io.papermc.paper.threadedregions.scheduler.RegionScheduler");
-            return RegionScheduler.INSTANCE;
+            return RegionizedScheduler.INSTANCE;
         } catch (ClassNotFoundException e) {
             return SpigotScheduler.INSTANCE;
         }

@@ -12,6 +12,12 @@ import org.jetbrains.annotations.NotNull;
 
 import java.time.Duration;
 
+/**
+ * Velocity 的调度器。
+ * <p>
+ * Velocity 没有主线程, 所有任务都在代理事件循环上执行, 因此默认上下文与异步上下文是同一个东西,
+ * {@link #async()} 直接返回调度器自身。
+ */
 @LifecycleTaskConfig(
     schedules = @LifecycleSchedule(phase = LifecyclePhase.INIT),
     platforms = PlatformSide.VELOCITY
@@ -22,24 +28,16 @@ public enum VelocityScheduler implements Scheduler, LifecycleTask {
 
     private VelocityPlugin plugin;
 
-    // Velocity没有主线程概念，所有任务都在代理事件循环上执行，sync和async行为一致
     @Override
-    public TaskWrapper sync(@NotNull Runnable task) {
-        return new VelocityTaskWrapper(
+    public TaskHandle submit(@NotNull Runnable task) {
+        return new VelocityTaskHandle(
             plugin.proxyServer().getScheduler().buildTask(plugin, task).schedule()
         );
     }
 
     @Override
-    public TaskWrapper async(@NotNull Runnable task) {
-        return new VelocityTaskWrapper(
-            plugin.proxyServer().getScheduler().buildTask(plugin, task).schedule()
-        );
-    }
-
-    @Override
-    public TaskWrapper syncLater(@NotNull Runnable task, long delayTicks) {
-        return new VelocityTaskWrapper(
+    public TaskHandle submitLater(@NotNull Runnable task, long delayTicks) {
+        return new VelocityTaskHandle(
             plugin.proxyServer().getScheduler().buildTask(plugin, task)
                 .delay(Duration.ofMillis(delayTicks * 50))
                 .schedule()
@@ -47,13 +45,8 @@ public enum VelocityScheduler implements Scheduler, LifecycleTask {
     }
 
     @Override
-    public TaskWrapper asyncLater(@NotNull Runnable task, long delayTicks) {
-        return syncLater(task, delayTicks);
-    }
-
-    @Override
-    public TaskWrapper syncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        return new VelocityTaskWrapper(
+    public TaskHandle submitRepeating(@NotNull Runnable task, long delayTicks, long periodTicks) {
+        return new VelocityTaskHandle(
             plugin.proxyServer().getScheduler().buildTask(plugin, task)
                 .delay(Duration.ofMillis(delayTicks * 50))
                 .repeat(Duration.ofMillis(periodTicks * 50))
@@ -62,12 +55,12 @@ public enum VelocityScheduler implements Scheduler, LifecycleTask {
     }
 
     @Override
-    public TaskWrapper asyncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        return syncTimer(task, delayTicks, periodTicks);
+    public TaskContext async() {
+        return this;
     }
 
     @Override
-    public void cancelTasks() {
+    public void cancelAll() {
         plugin.proxyServer().getScheduler().tasksByPlugin(plugin).forEach(ScheduledTask::cancel);
     }
 

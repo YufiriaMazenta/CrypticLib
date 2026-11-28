@@ -196,7 +196,7 @@ public class FilledCircle extends ParticleObject implements Playable {
                 }
                 sample = Math.min(upper, count);
             }
-        }.syncTimer(0L, 1L);
+        }.submitRepeating(0L, 1L);
     }
 
 }

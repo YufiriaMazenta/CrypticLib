@@ -4,7 +4,7 @@ import crypticlib.CrypticLibBukkit;
 import crypticlib.chat.BukkitMsgSender;
 import crypticlib.BukkitPlayer;
 import crypticlib.conversation.handler.ConversationHandler;
-import crypticlib.scheduler.TaskWrapper;
+import crypticlib.scheduler.TaskHandle;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
@@ -30,7 +30,7 @@ public class Conversation {
     private Consumer<Map<Object, Object>> endTask;
 
     private long timeoutTicks;
-    private volatile @Nullable TaskWrapper timeoutTaskWrapper;
+    private volatile @Nullable TaskHandle timeoutTaskHandle;
     private @Nullable Consumer<Conversation> onTimeout;
     private final AtomicBoolean ended = new AtomicBoolean(false);
 
@@ -54,7 +54,7 @@ public class Conversation {
         this.cancelInput = cancelInput;
         this.endTask = endTask;
         this.timeoutTicks = DEFAULT_TIMEOUT_TICKS;
-        this.timeoutTaskWrapper = null;
+        this.timeoutTaskHandle = null;
         this.onTimeout = null;
     }
 
@@ -70,7 +70,7 @@ public class Conversation {
         this.cancelInput = cancelInput;
         this.endTask = endTask;
         this.timeoutTicks = DEFAULT_TIMEOUT_TICKS;
-        this.timeoutTaskWrapper = null;
+        this.timeoutTaskHandle = null;
         this.onTimeout = null;
     }
 
@@ -100,23 +100,25 @@ public class Conversation {
     }
 
     public void handleInput(String input) {
-        CrypticLibBukkit.scheduler().runOnEntity(who, () -> {
-            if (ended.get() || !ConversationHandler.INSTANCE.isCurrent(who, this)) {
-                return;
-            }
-            cancelTimeout();
-            if (input.equalsIgnoreCase(cancelInput)) {
-                end();
-                return;
-            }
-            prompt = prompt.acceptInput(data, input);
-            if (prompt == null) {
-                end();
-                return;
-            }
-            BukkitMsgSender.INSTANCE.sendComponent(BukkitPlayer.byPlayer(who), prompt.promptText(data));
-            scheduleTimeout();
-        }, () -> ConversationHandler.INSTANCE.endChat(who, this));
+        CrypticLibBukkit.scheduler().entity(who)
+            .onRetired(() -> ConversationHandler.INSTANCE.endChat(who, this))
+            .submit(() -> {
+                if (ended.get() || !ConversationHandler.INSTANCE.isCurrent(who, this)) {
+                    return;
+                }
+                cancelTimeout();
+                if (input.equalsIgnoreCase(cancelInput)) {
+                    end();
+                    return;
+                }
+                prompt = prompt.acceptInput(data, input);
+                if (prompt == null) {
+                    end();
+                    return;
+                }
+                BukkitMsgSender.INSTANCE.sendComponent(BukkitPlayer.byPlayer(who), prompt.promptText(data));
+                scheduleTimeout();
+            });
     }
 
 
@@ -127,24 +129,26 @@ public class Conversation {
         if (timeoutTicks <= 0) {
             return;
         }
-        timeoutTaskWrapper = CrypticLibBukkit.scheduler().runOnEntityLater(who, () -> {
-            if (ended.get() || !ConversationHandler.INSTANCE.isCurrent(who, this)) {
-                return;
-            }
-            if (onTimeout != null) {
-                onTimeout.accept(this);
-            }
-            end();
-        }, () -> ConversationHandler.INSTANCE.endChat(who, this), timeoutTicks);
+        timeoutTaskHandle = CrypticLibBukkit.scheduler().entity(who)
+            .onRetired(() -> ConversationHandler.INSTANCE.endChat(who, this))
+            .submitLater(() -> {
+                if (ended.get() || !ConversationHandler.INSTANCE.isCurrent(who, this)) {
+                    return;
+                }
+                if (onTimeout != null) {
+                    onTimeout.accept(this);
+                }
+                end();
+            }, timeoutTicks);
     }
 
     /**
      * 取消掉当前的超时判定任务
      */
     private void cancelTimeout() {
-        if (timeoutTaskWrapper != null && !timeoutTaskWrapper.isCancelled()) {
-            timeoutTaskWrapper.cancel();
-            timeoutTaskWrapper = null;
+        if (timeoutTaskHandle != null && !timeoutTaskHandle.isCancelled()) {
+            timeoutTaskHandle.cancel();
+            timeoutTaskHandle = null;
         }
     }
 

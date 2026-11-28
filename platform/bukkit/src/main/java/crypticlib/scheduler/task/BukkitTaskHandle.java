@@ -1,10 +1,10 @@
 package crypticlib.scheduler.task;
 
-import crypticlib.scheduler.TaskWrapper;
+import crypticlib.scheduler.TaskHandle;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
-public interface BukkitTaskWrapper extends TaskWrapper {
+public interface BukkitTaskHandle extends TaskHandle {
 
     @NotNull
     Plugin owner();

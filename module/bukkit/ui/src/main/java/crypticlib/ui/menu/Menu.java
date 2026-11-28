@@ -112,7 +112,7 @@ public class Menu implements InventoryHolder, DataHolder {
      * @param callback 页面打开后要进行的操作
      */
     public void openMenuAsync(Consumer<MenuOpenResult> callback) {
-        CrypticLibBukkit.scheduler().async(() -> {
+        CrypticLibBukkit.scheduler().async().submit(() -> {
             Optional<Player> playerOpt = player();
             if (!playerOpt.isPresent()) {
                 callback.accept(MenuOpenResult.PLAYER_OFFLINE);
@@ -120,9 +120,9 @@ public class Menu implements InventoryHolder, DataHolder {
             }
             Player player = playerOpt.get();
             //渲染与打开必须在玩家所属区域线程(Folia)/主线程(Spigot)执行,不能用全局区域调度器
-            CrypticLibBukkit.scheduler().runOnEntity(
-                player,
-                () -> {
+            CrypticLibBukkit.scheduler().entity(player)
+                .onRetired(() -> callback.accept(MenuOpenResult.PLAYER_OFFLINE))
+                .submit(() -> {
                     try {
                         if (this.inventoryCache == null) {
                             this.inventoryCache = getInventory();
@@ -132,9 +132,7 @@ public class Menu implements InventoryHolder, DataHolder {
                     } catch (Throwable t) {
                         callback.accept(MenuOpenResult.FAILED);
                     }
-                },
-                () -> callback.accept(MenuOpenResult.PLAYER_OFFLINE)
-            );
+                });
         });
     }
 
@@ -470,7 +468,7 @@ public class Menu implements InventoryHolder, DataHolder {
      * @param callback 回调函数，传入被打开的双亲页面，如果当前无双亲页面，则为空
      */
     public void openParentMenu(Consumer<Optional<Menu>> callback) {
-        CrypticLibBukkit.scheduler().runOnEntity(player().orElse(null), () -> {
+        CrypticLibBukkit.scheduler().entity(player().orElse(null)).submit(() -> {
             Menu parentMenu = parentMenu();
             if (parentMenu == null) {
                 callback.accept(Optional.empty());

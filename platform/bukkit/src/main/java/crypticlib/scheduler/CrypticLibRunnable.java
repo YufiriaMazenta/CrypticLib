@@ -4,129 +4,175 @@ import crypticlib.CrypticLibBukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 
+/**
+ * 一个 "能把自己提交给调度器" 的 Runnable。
+ * <p>
+ * 免去 {@code scheduler().entity(player).submitLater(this, 20)} 这类调用反复书写上下文的噪声,
+ * 同时记录最近一次提交得到的句柄, 便于后续 {@link #cancel()}。
+ * <p>
+ * 方法名不能叫 {@code run*}, 因为 {@link Runnable#run()} 已经被任务体占用。
+ * 同一实例同一时间只能绑定一个任务, 重复提交会抛 {@link IllegalStateException}, 需先取消。
+ */
 public abstract class CrypticLibRunnable implements Runnable {
 
-    protected volatile TaskWrapper taskWrapper;
+    protected volatile TaskHandle taskHandle;
 
     @Override
     public abstract void run();
 
-    public TaskWrapper sync() {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().sync(this));
-    }
-
-    public TaskWrapper syncLater(long delayTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().syncLater(this, delayTicks));
-    }
-
-    public TaskWrapper syncTimer(long delayTicks, long periodTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().syncTimer(this, delayTicks, periodTicks));
-    }
-
-    public TaskWrapper async() {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().async(this));
-    }
-
-    public TaskWrapper asyncLater(long delayTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().asyncLater(this, delayTicks));
-    }
-
-    public TaskWrapper asyncTimer(long delayTicks, long periodTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().asyncTimer(this, delayTicks, periodTicks));
-    }
-
-    public TaskWrapper runOnLocation(Location location) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnLocation(location, this));
-    }
-
-    public TaskWrapper runOnLocationLater(Location location, long delayTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnLocationLater(location, this, delayTicks));
-    }
-
-    public TaskWrapper runOnLocationTimer(Location location, long delayTicks, long periodTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnLocationTimer(location, this, delayTicks, periodTicks));
-    }
-
-    public TaskWrapper runOnEntity(Entity entity) {
-        return runOnEntity(entity, null);
+    /**
+     * 在平台默认上下文上立即执行。
+     */
+    public TaskHandle submit() {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().submit(this));
     }
 
     /**
-     * 在实体所在的region线程上执行任务。
-     * <p>
-     * retiredTask 对应 Folia 的 retired 回调 (实体已被移除时的通知), 而非"重试";
-     * 默认不再把任务体自身当作 retired 回调, 以免实体移除时 run() 被额外执行一次。
-     * 在 Spigot 上该回调语义由 SpigotScheduler 尽力模拟。
+     * 在平台默认上下文上延迟执行一次。
+     */
+    public TaskHandle submitLater(long delayTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().submitLater(this, delayTicks));
+    }
+
+    /**
+     * 在平台默认上下文上按固定周期重复执行。
+     */
+    public TaskHandle submitRepeating(long delayTicks, long periodTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().submitRepeating(this, delayTicks, periodTicks));
+    }
+
+    /**
+     * 在异步线程池上立即执行。
+     */
+    public TaskHandle submitAsync() {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().async().submit(this));
+    }
+
+    /**
+     * 在异步线程池上延迟执行一次。
+     */
+    public TaskHandle submitAsyncLater(long delayTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().async().submitLater(this, delayTicks));
+    }
+
+    /**
+     * 在异步线程池上按固定周期重复执行。
+     */
+    public TaskHandle submitAsyncRepeating(long delayTicks, long periodTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().async().submitRepeating(this, delayTicks, periodTicks));
+    }
+
+    /**
+     * 在坐标所属的区域线程上立即执行。
+     */
+    public TaskHandle submitOnLocation(Location location) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().location(location).submit(this));
+    }
+
+    /**
+     * 在坐标所属的区域线程上延迟执行一次。
+     */
+    public TaskHandle submitOnLocationLater(Location location, long delayTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().location(location).submitLater(this, delayTicks));
+    }
+
+    /**
+     * 在坐标所属的区域线程上按固定周期重复执行。
+     */
+    public TaskHandle submitOnLocationRepeating(Location location, long delayTicks, long periodTicks) {
+        requireUnbound();
+        return bind(CrypticLibBukkit.scheduler().location(location).submitRepeating(this, delayTicks, periodTicks));
+    }
+
+    public TaskHandle submitOnEntity(Entity entity) {
+        return submitOnEntity(entity, null);
+    }
+
+    /**
+     * 在实体所属的区域线程上立即执行。
      *
-     * @param entity      目标实体
-     * @param retiredTask 实体被移除时执行的回调, 可为 null
+     * @param entity    目标实体
+     * @param onRetired 实体在任务执行前被移除时的回调, 可为 null
      */
-    public TaskWrapper runOnEntity(Entity entity, Runnable retiredTask) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnEntity(entity, this, retiredTask));
+    public TaskHandle submitOnEntity(Entity entity, Runnable onRetired) {
+        requireUnbound();
+        return bind(entityContext(entity, onRetired).submit(this));
     }
 
-    public TaskWrapper runOnEntityLater(Entity entity, long delayTicks) {
-        return runOnEntityLater(entity, null, delayTicks);
+    public TaskHandle submitOnEntityLater(Entity entity, long delayTicks) {
+        return submitOnEntityLater(entity, null, delayTicks);
     }
 
     /**
-     * @see #runOnEntity(Entity, Runnable)
+     * 在实体所属的区域线程上延迟执行一次。
+     *
+     * @see #submitOnEntity(Entity, Runnable)
      */
-    public TaskWrapper runOnEntityLater(Entity entity, Runnable retiredTask, long delayTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnEntityLater(entity, this, retiredTask, delayTicks));
+    public TaskHandle submitOnEntityLater(Entity entity, Runnable onRetired, long delayTicks) {
+        requireUnbound();
+        return bind(entityContext(entity, onRetired).submitLater(this, delayTicks));
     }
 
-    public TaskWrapper runOnEntityTimer(Entity entity, long delayTicks, long periodTicks) {
-        return runOnEntityTimer(entity, null, delayTicks, periodTicks);
+    public TaskHandle submitOnEntityRepeating(Entity entity, long delayTicks, long periodTicks) {
+        return submitOnEntityRepeating(entity, null, delayTicks, periodTicks);
     }
 
     /**
-     * @see #runOnEntity(Entity, Runnable)
+     * 在实体所属的区域线程上按固定周期重复执行。
+     *
+     * @see #submitOnEntity(Entity, Runnable)
      */
-    public TaskWrapper runOnEntityTimer(Entity entity, Runnable retiredTask, long delayTicks, long periodTicks) {
-        checkTaskNotNull();
-        return setTaskWrapper(CrypticLibBukkit.scheduler().runOnEntityTimer(entity, this, retiredTask, delayTicks, periodTicks));
+    public TaskHandle submitOnEntityRepeating(Entity entity, Runnable onRetired, long delayTicks, long periodTicks) {
+        requireUnbound();
+        return bind(entityContext(entity, onRetired).submitRepeating(this, delayTicks, periodTicks));
     }
 
     public void cancel() {
-        if (this.taskWrapper == null)
+        TaskHandle handle = this.taskHandle;
+        if (handle == null) {
             return;
-        this.taskWrapper.cancel();
+        }
+        handle.cancel();
     }
 
     public boolean isCancelled() {
-        if (this.taskWrapper == null) {
+        TaskHandle handle = this.taskHandle;
+        if (handle == null) {
             return true;
         }
-        return this.taskWrapper.isCancelled();
+        return handle.isCancelled();
     }
 
-    protected TaskWrapper setTaskWrapper(TaskWrapper taskWrapper) {
-        this.taskWrapper = taskWrapper;
-        return this.taskWrapper;
+    protected TaskHandle bind(TaskHandle taskHandle) {
+        this.taskHandle = taskHandle;
+        return this.taskHandle;
     }
 
-    protected void checkTaskNotNull() {
-        if (this.taskWrapper != null) {
-            throw new IllegalArgumentException("Task is already assigned; cancel the existing task before re-scheduling");
+    /**
+     * 校验当前实例还没有绑定任务。
+     * <p>
+     * 一个实例只能被调度一次: 允许重复调度会让旧句柄被静默覆盖, 旧任务再也无法取消。
+     */
+    protected void requireUnbound() {
+        if (this.taskHandle != null) {
+            throw new IllegalStateException("Task is already assigned; cancel the existing task before re-scheduling");
         }
     }
 
-    protected void checkTaskNull() {
-        if (this.taskWrapper == null) {
-            throw new IllegalArgumentException("Task is null");
+    private EntityTaskContext entityContext(Entity entity, Runnable onRetired) {
+        EntityTaskContext context = CrypticLibBukkit.scheduler().entity(entity);
+        if (onRetired == null) {
+            return context;
         }
+        return context.onRetired(onRetired);
     }
-    
+
 }

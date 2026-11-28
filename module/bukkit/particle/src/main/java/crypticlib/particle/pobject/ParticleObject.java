@@ -4,7 +4,7 @@ import crypticlib.CrypticLibBukkit;
 import crypticlib.MinecraftVersion;
 import crypticlib.particle.utils.matrix.Matrix;
 import crypticlib.scheduler.CrypticLibRunnable;
-import crypticlib.scheduler.TaskWrapper;
+import crypticlib.scheduler.TaskHandle;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -28,7 +28,7 @@ public abstract class ParticleObject {
     protected Location originLocation;
 
     protected volatile ShowType showType = ShowType.NONE;
-    protected volatile TaskWrapper showTask;
+    protected volatile TaskHandle showTask;
     protected long period;
     protected volatile boolean running = false;
 
@@ -108,37 +108,37 @@ public abstract class ParticleObject {
     /**
      * 将特效对象展示任务提交到合适的调度器
      * <p>
-     * 在 Folia 上根据是否绑定实体选择 runOnEntityTimer/runOnLocationTimer,
+     * 在 Folia 上根据是否绑定实体选择实体的上下文/坐标的上下文,
      * 使任务落到粒子所在区域线程, 避免在全局区域线程访问区域敏感的世界/实体 API;
      * 在 Spigot 上这些方法会退化为主线程执行。
      *
      * @param runnable 展示任务
-     * @return {@link TaskWrapper}
+     * @return {@link TaskHandle}
      */
-    protected TaskWrapper startShowTimer(Runnable runnable) {
+    protected TaskHandle startShowTimer(Runnable runnable) {
         if (runnable instanceof CrypticLibRunnable) {
             CrypticLibRunnable crypticLibRunnable = (CrypticLibRunnable) runnable;
             if (entityId != null) {
                 Entity entity = getEntity();
-                return crypticLibRunnable.runOnEntityTimer(entity, () -> {}, 0L, period);
+                return crypticLibRunnable.submitOnEntityRepeating(entity, 0L, period);
             }
 
             if (originLocation != null) {
-                return crypticLibRunnable.runOnLocationTimer(originLocation, 0L, period);
+                return crypticLibRunnable.submitOnLocationRepeating(originLocation, 0L, period);
             }
 
-            return crypticLibRunnable.syncTimer(0L, period);
+            return crypticLibRunnable.submitRepeating(0L, period);
         } else {
             if (entityId != null) {
                 Entity entity = getEntity();
-                return CrypticLibBukkit.scheduler().runOnEntityTimer(entity, runnable, () -> {}, 0L, period);
+                return CrypticLibBukkit.scheduler().entity(entity).submitRepeating(runnable, 0L, period);
             }
 
             if (originLocation != null) {
-                return CrypticLibBukkit.scheduler().runOnLocationTimer(originLocation, runnable, 0L, period);
+                return CrypticLibBukkit.scheduler().location(originLocation).submitRepeating(runnable, 0L, period);
             }
 
-            return CrypticLibBukkit.scheduler().syncTimer(runnable, 0L, period);
+            return CrypticLibBukkit.scheduler().submitRepeating(runnable, 0L, period);
         }
     }
 
@@ -169,7 +169,7 @@ public abstract class ParticleObject {
     public void alwaysShowAsync() {
         turnOffTask();
         running = true;
-        showTask = CrypticLibBukkit.scheduler().asyncTimer(() -> {
+        showTask = CrypticLibBukkit.scheduler().async().submitRepeating(() -> {
             if (!running) {
                 return;
             }
@@ -219,7 +219,7 @@ public abstract class ParticleObject {
         Playable playable = (Playable) this;
         turnOffTask();
         running = true;
-        showTask = CrypticLibBukkit.scheduler().asyncTimer(() -> {
+        showTask = CrypticLibBukkit.scheduler().async().submitRepeating(() -> {
             if (!running) {
                 return;
             }

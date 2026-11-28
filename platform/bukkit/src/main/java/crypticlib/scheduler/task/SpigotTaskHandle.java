@@ -4,11 +4,11 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 
-public class SpigotTaskWrapper implements BukkitTaskWrapper {
+public class SpigotTaskHandle implements BukkitTaskHandle {
 
     private final BukkitTask bukkitTask;
 
-    public SpigotTaskWrapper(@NotNull BukkitTask bukkitTask) {
+    public SpigotTaskHandle(@NotNull BukkitTask bukkitTask) {
         this.bukkitTask = bukkitTask;
     }
 

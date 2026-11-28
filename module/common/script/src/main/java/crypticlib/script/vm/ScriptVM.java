@@ -305,17 +305,18 @@ public class ScriptVM {
     /**
      * 中断执行并调度延迟恢复
      * <p>
-     * <b>Folia 线程语义警告：</b>本方法使用通用 {@link crypticlib.scheduler.Scheduler})} 的 syncLater，
+     * <b>Folia 线程语义警告：</b>本方法使用通用 {@link crypticlib.scheduler.Scheduler} 的 submitLater，
      * 在 Folia 上其恢复任务被调度到全局区域线程（GlobalRegionScheduler）。若脚本在某玩家/实体的
      * 区域线程上开始执行（如事件处理），delay 恢复后的后续函数一旦操作该实体/世界（传送、发消息、给物品等），
      * 在 Folia 上会触发 IllegalStateException 线程检查失败或数据竞争；而在 Spigot/Paper 上恢复线程为主线程、行为正常。
-     * 需要实体级正确调度时，应在 Bukkit 平台层用 {@code CrypticLibBukkit.scheduler().runOnEntityLater(...)}
+     * 需要实体级正确调度时，应在 Bukkit 平台层用
+     * {@code CrypticLibBukkit.scheduler().entity(entity).submitLater(...)}
      * 恢复，或为 ScriptVM 注入自定义恢复调度器（common 模块无 Bukkit API，无法在此实现）。
      * @param delayTicks 延迟 tick 数
      */
     public void pauseAndScheduleResume(long delayTicks) {
         paused = true;
-        CrypticLib.plugin().scheduler().syncLater(this::resume, delayTicks);
+        CrypticLib.plugin().scheduler().submitLater(this::resume, delayTicks);
     }
 
     /**

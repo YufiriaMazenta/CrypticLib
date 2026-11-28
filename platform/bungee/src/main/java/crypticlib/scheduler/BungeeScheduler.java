@@ -17,6 +17,12 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * BungeeCord 的调度器。
+ * <p>
+ * 代理端没有主线程: 默认上下文走代理调度器, 异步上下文走本类自己的线程池。
+ * 两者都是线程池, 提交的任务之间没有顺序或互斥保证。
+ */
 @LifecycleTaskConfig(
     schedules = @LifecycleSchedule(phase = LifecyclePhase.INIT),
     platforms = PlatformSide.BUNGEE
@@ -34,52 +40,77 @@ public enum BungeeScheduler implements Scheduler, LifecycleTask {
     private final Set<ScheduledFuture<?>> asyncFutures = ConcurrentHashMap.newKeySet();
 
     @Override
-    public TaskWrapper sync(@NotNull Runnable task) {
-        return new BungeeTaskWrapper(plugin.getProxy().getScheduler().schedule(plugin, task, 0, TimeUnit.MILLISECONDS));
+    public TaskHandle submit(@NotNull Runnable task) {
+        return new BungeeTaskHandle(plugin.getProxy().getScheduler().schedule(plugin, task, 0, TimeUnit.MILLISECONDS));
     }
 
     @Override
-    public TaskWrapper async(@NotNull Runnable task) {
-        return new BungeeTaskWrapper(plugin.getProxy().getScheduler().runAsync(plugin, task));
-    }
-
-    @Override
-    public TaskWrapper syncLater(@NotNull Runnable task, long delayTicks) {
-        return new BungeeTaskWrapper(
+    public TaskHandle submitLater(@NotNull Runnable task, long delayTicks) {
+        return new BungeeTaskHandle(
             plugin.getProxy().getScheduler().schedule(plugin, task, delayTicks * 50, TimeUnit.MILLISECONDS)
         );
     }
 
     @Override
-    public TaskWrapper asyncLater(@NotNull Runnable task, long delayTicks) {
-        if (delayTicks <= 0) {
-            //零延迟没有可延迟的任务, 直接异步执行, 不进入待取消集合
-            return async(task);
-        }
-        //一次性任务执行完毕后在下次调度时被裁掉, 避免 asyncFutures 只增不减造成内存泄漏
-        pruneFinishedFutures();
-        ScheduledFuture<?> future = asyncExecutor.schedule(safeTask(task, null), delayTicks * 50, TimeUnit.MILLISECONDS);
-        asyncFutures.add(future);
-        return new BungeeTaskWrapper(future);
-    }
-
-    @Override
-    public TaskWrapper syncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        return new BungeeTaskWrapper(
+    public TaskHandle submitRepeating(@NotNull Runnable task, long delayTicks, long periodTicks) {
+        return new BungeeTaskHandle(
             plugin.getProxy().getScheduler().schedule(plugin, task, delayTicks * 50, periodTicks * 50, TimeUnit.MILLISECONDS)
         );
     }
 
     @Override
-    public TaskWrapper asyncTimer(@NotNull Runnable task, long delayTicks, long periodTicks) {
-        pruneFinishedFutures();
-        //holder 用于在任务体内拿到 future 以便异常时取消自己
-        final ScheduledFuture<?>[] holder = new ScheduledFuture<?>[1];
-        ScheduledFuture<?> future = asyncExecutor.scheduleAtFixedRate(
-            safeTask(task, holder), delayTicks * 50, periodTicks * 50, TimeUnit.MILLISECONDS);
-        holder[0] = future;
-        asyncFutures.add(future);
-        return new BungeeTaskWrapper(future);
+    public TaskContext async() {
+        return new AsyncContext();
+    }
+
+    @Override
+    public void cancelAll() {
+        plugin.getProxy().getScheduler().cancel(plugin);
+        for (ScheduledFuture<?> future : asyncFutures) {
+            future.cancel(false);
+        }
+        asyncFutures.clear();
+    }
+
+    @Override
+    public void onLifecycle(CrypticLibPlugin plugin, LifecyclePhase lifecyclePhase) {
+        this.plugin = (Plugin) plugin;
+    }
+
+    /**
+     * 异步上下文: 走本类维护的线程池。
+     */
+    private final class AsyncContext implements TaskContext {
+
+        @Override
+        public TaskHandle submit(@NotNull Runnable task) {
+            return new BungeeTaskHandle(plugin.getProxy().getScheduler().runAsync(plugin, task));
+        }
+
+        @Override
+        public TaskHandle submitLater(@NotNull Runnable task, long delayTicks) {
+            if (delayTicks <= 0) {
+                //零延迟没有可延迟的任务, 直接异步执行, 不进入待取消集合
+                return submit(task);
+            }
+            //一次性任务执行完毕后在下次调度时被裁掉, 避免 asyncFutures 只增不减造成内存泄漏
+            pruneFinishedFutures();
+            ScheduledFuture<?> future = asyncExecutor.schedule(safeTask(task, null), delayTicks * 50, TimeUnit.MILLISECONDS);
+            asyncFutures.add(future);
+            return new BungeeTaskHandle(future);
+        }
+
+        @Override
+        public TaskHandle submitRepeating(@NotNull Runnable task, long delayTicks, long periodTicks) {
+            pruneFinishedFutures();
+            //holder 用于在任务体内拿到 future 以便异常时取消自己
+            final ScheduledFuture<?>[] holder = new ScheduledFuture<?>[1];
+            ScheduledFuture<?> future = asyncExecutor.scheduleAtFixedRate(
+                safeTask(task, holder), delayTicks * 50, periodTicks * 50, TimeUnit.MILLISECONDS);
+            holder[0] = future;
+            asyncFutures.add(future);
+            return new BungeeTaskHandle(future);
+        }
     }
 
     /**
@@ -122,20 +153,6 @@ public enum BungeeScheduler implements Scheduler, LifecycleTask {
      */
     private void pruneFinishedFutures() {
         asyncFutures.removeIf(ScheduledFuture::isDone);
-    }
-
-    @Override
-    public void cancelTasks() {
-        plugin.getProxy().getScheduler().cancel(plugin);
-        for (ScheduledFuture<?> future : asyncFutures) {
-            future.cancel(false);
-        }
-        asyncFutures.clear();
-    }
-
-    @Override
-    public void onLifecycle(CrypticLibPlugin plugin, LifecyclePhase lifecyclePhase) {
-        this.plugin = (Plugin) plugin;
     }
 
 }

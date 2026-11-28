@@ -112,7 +112,7 @@ public abstract class BukkitPlugin extends JavaPlugin implements CrypticLibPlugi
         );
         whenEnable();
         runLifecycleTasks(LifecyclePhase.ENABLE);
-        CrypticLibBukkit.scheduler().sync(() -> {
+        CrypticLibBukkit.scheduler().submit(() -> {
             runLifecycleTasks(LifecyclePhase.ACTIVE);
         });
     }
@@ -124,7 +124,7 @@ public abstract class BukkitPlugin extends JavaPlugin implements CrypticLibPlugi
         configContainerMap.clear();
         HandlerList.unregisterAll(this);
         BukkitCommandManager.INSTANCE.unregisterAll();
-        CrypticLibBukkit.scheduler().cancelTasks();
+        CrypticLibBukkit.scheduler().cancelAll();
         ReflectionHelper.clearAllCaches();
         whenDisable();
     }

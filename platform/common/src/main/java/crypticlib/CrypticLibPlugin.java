@@ -133,7 +133,7 @@ public interface CrypticLibPlugin {
                 break;
             case ACTIVE:
             case RELOAD:
-                CrypticLib.plugin().scheduler().async(asyncTasksRunnable);
+                CrypticLib.plugin().scheduler().async().submit(asyncTasksRunnable);
                 break;
             case DISABLE:
                 //这个阶段大部分情况下是服务器关闭,这时候异步线程无法保证一定正确执行,所以同步执行
