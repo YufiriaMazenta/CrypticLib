@@ -13,6 +13,7 @@ import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 对配置文件的封装，支持yaml
@@ -94,6 +95,33 @@ public abstract class ConfigWrapper<C> {
      * 保存配置文件
      */
     public abstract void saveConfig();
+
+    /**
+     * 在持锁状态下修改配置并立即保存。
+     * <p>
+     * 分散调用 {@link #set(String, Object)} 与 {@link #saveConfig()} 时, 两个方法各自的锁覆盖不到中间的读取步骤:
+     * 并发修改会各自基于同一份旧值计算, 后保存的覆盖先保存的。需要整表读改写(列表增删等)时用本方法,
+     * 整个 "读 → 改 → 写" 在同一把锁内完成。
+     * <p>
+     * 修改过程中抛异常时不保存, 并重新读取文件以丢弃内存里的半成品, 避免它被之后的某次保存写进文件。
+     *
+     * @param mutator 对配置实例的修改, 在持锁状态下执行
+     */
+    public void update(@NotNull Consumer<C> mutator) {
+        synchronized (lock) {
+            try {
+                mutator.accept(config());
+                saveConfig();
+            } catch (RuntimeException exception) {
+                try {
+                    reloadConfig();
+                } catch (RuntimeException reloadException) {
+                    exception.addSuppressed(reloadException);
+                }
+                throw exception;
+            }
+        }
+    }
 
     public void saveDefaultConfigFile() {
         synchronized (lock) {
