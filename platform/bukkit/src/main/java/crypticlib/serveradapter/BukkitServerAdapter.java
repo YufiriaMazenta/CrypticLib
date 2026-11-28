@@ -41,19 +41,4 @@ public enum BukkitServerAdapter implements ServerAdapter {
         return teleportEntity(entity, location, PlayerTeleportEvent.TeleportCause.PLUGIN);
     }
 
-    @Override
-    public boolean isBukkit() {
-        return true;
-    }
-
-    @Override
-    public boolean isPaper() {
-        return false;
-    }
-
-    @Override
-    public boolean isFolia() {
-        return false;
-    }
-
 }

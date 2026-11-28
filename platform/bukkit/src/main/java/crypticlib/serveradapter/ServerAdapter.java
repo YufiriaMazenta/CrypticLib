@@ -46,17 +46,11 @@ public interface ServerAdapter {
      */
     Future<Boolean> teleportEntity(@NotNull Entity entity, @NotNull Location location);
 
-    boolean isBukkit();
-
-    boolean isPaper();
-
-    boolean isFolia();
-
     /**
      * 平台的类型
      */
     enum ServerType {
-        BUKKIT, PAPER, FOLIA;
+        BUKKIT, PAPER, FOLIA
     }
 
 }

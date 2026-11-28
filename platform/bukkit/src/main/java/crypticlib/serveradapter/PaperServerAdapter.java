@@ -50,19 +50,4 @@ public enum PaperServerAdapter implements ServerAdapter {
         return entity.teleportAsync(location);
     }
 
-    @Override
-    public boolean isBukkit() {
-        return true;
-    }
-
-    @Override
-    public boolean isPaper() {
-        return true;
-    }
-
-    @Override
-    public boolean isFolia() {
-        return false;
-    }
-
 }
