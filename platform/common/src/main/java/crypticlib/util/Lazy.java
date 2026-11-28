@@ -34,7 +34,7 @@ public interface Lazy<T> {
 
         private final Supplier<T> supplier;
         private volatile boolean initialized;
-        private T value;
+        private volatile T value;
 
         public SimpleLazy(Supplier<T> supplier) {
             this.supplier = supplier;
@@ -43,15 +43,18 @@ public interface Lazy<T> {
 
         @Override
         public T get() {
-            if (!initialized) {
-                synchronized (this) {
-                    if (!initialized) {
-                        value = supplier.get();
-                        initialized = true;
-                    }
-                }
+            //先读值再判标记: 只判标记会与 invalidate() 交错 —— 标记仍为 true 而值已被清空, 从而返回 null
+            T local = value;
+            if (local != null) {
+                return local;
             }
-            return value;
+            synchronized (this) {
+                if (!initialized) {
+                    value = supplier.get();
+                    initialized = true;
+                }
+                return value;
+            }
         }
 
         @Override

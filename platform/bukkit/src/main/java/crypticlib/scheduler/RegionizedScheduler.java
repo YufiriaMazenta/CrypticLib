@@ -17,6 +17,9 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -29,8 +32,8 @@ import java.util.function.Consumer;
  * {@link #entity(Entity)} / {@link #location(Location)} 不是可选的优化, 而是正确性要求:
  * 在默认上下文(全局区域线程)上操作实体或世界会触发线程检查异常。
  * <p>
- * 区域调度器与实体调度器不提供 "按插件取消" 的 API, 因此本类自行追踪自己创建的
- * 定时任务, 供 {@link #cancelAll()} 关闭。
+ * 区域调度器与实体调度器不提供 "按插件取消" 的 API, 因此本类以弱引用登记自己创建的
+ * 区域/实体任务, 供 {@link #cancelAll()} 关闭。
  */
 @LifecycleTaskConfig(
     schedules = @LifecycleSchedule(phase = LifecyclePhase.INIT),
@@ -42,9 +45,16 @@ public enum RegionizedScheduler implements BukkitScheduler, LifecycleTask {
 
     private Plugin plugin;
     /**
-     * 记录本调度器创建的坐标/实体定时任务, 供 cancelAll 手动取消。
+     * 登记本调度器创建的区域/实体任务, 供 cancelAll 取消。
+     * <p>
+     * 以弱引用持有平台任务: 任务自然结束(实体移除、区域卸载、一次性任务跑完)后平台不再持有它,
+     * 它随之被回收并从集合摘除, 不会长期滞留拖住类加载器。
      */
-    private final Set<TaskHandle> trackedHandles = ConcurrentHashMap.newKeySet();
+    private final Set<TrackedTask> trackedTasks = ConcurrentHashMap.newKeySet();
+    /**
+     * 被回收的任务引用进入此队列, 由 {@link #purgeRetiredTasks()} 摘除。
+     */
+    private final ReferenceQueue<ScheduledTask> retiredTaskQueue = new ReferenceQueue<>();
 
     @Override
     public TaskHandle submit(@NotNull Runnable task) {
@@ -84,11 +94,15 @@ public enum RegionizedScheduler implements BukkitScheduler, LifecycleTask {
         Bukkit.getGlobalRegionScheduler().cancelTasks(plugin);
         Bukkit.getAsyncScheduler().cancelTasks(plugin);
         // 区域/实体调度器不提供按插件取消的 API,
-        // 手动取消本调度器记录的坐标/实体定时任务, 逼近 Spigot cancelAll 的语义。
-        for (TaskHandle handle : trackedHandles) {
-            handle.cancel();
+        // 手动取消本调度器登记的区域/实体任务, 逼近 Spigot cancelAll 的语义。
+        purgeRetiredTasks();
+        for (TrackedTask tracked : trackedTasks) {
+            ScheduledTask task = tracked.get();
+            if (task != null) {
+                task.cancel();
+            }
         }
-        trackedHandles.clear();
+        trackedTasks.clear();
     }
 
     @Override
@@ -139,17 +153,17 @@ public enum RegionizedScheduler implements BukkitScheduler, LifecycleTask {
 
         @Override
         public TaskHandle submit(@NotNull Runnable task) {
-            return wrapEntityTask(entity.getScheduler().run(plugin, runnableToConsumer(task), onRetired));
+            return trackScheduledTask(entity.getScheduler().run(plugin, runnableToConsumer(task), onRetired));
         }
 
         @Override
         public TaskHandle submitLater(@NotNull Runnable task, long delayTicks) {
-            return wrapEntityTask(entity.getScheduler().runDelayed(plugin, runnableToConsumer(task), onRetired, toSafeTick(delayTicks)));
+            return trackScheduledTask(entity.getScheduler().runDelayed(plugin, runnableToConsumer(task), onRetired, toSafeTick(delayTicks)));
         }
 
         @Override
         public TaskHandle submitRepeating(@NotNull Runnable task, long delayTicks, long periodTicks) {
-            return track(wrapEntityTask(entity.getScheduler().runAtFixedRate(plugin, runnableToConsumer(task), onRetired, toSafeTick(delayTicks), toSafeTick(periodTicks))));
+            return trackScheduledTask(entity.getScheduler().runAtFixedRate(plugin, runnableToConsumer(task), onRetired, toSafeTick(delayTicks), toSafeTick(periodTicks)));
         }
     }
 
@@ -166,38 +180,50 @@ public enum RegionizedScheduler implements BukkitScheduler, LifecycleTask {
 
         @Override
         public TaskHandle submit(@NotNull Runnable task) {
-            return new RegionTaskHandle(Bukkit.getRegionScheduler().run(plugin, location, runnableToConsumer(task)));
+            return trackScheduledTask(Bukkit.getRegionScheduler().run(plugin, location, runnableToConsumer(task)));
         }
 
         @Override
         public TaskHandle submitLater(@NotNull Runnable task, long delayTicks) {
-            return new RegionTaskHandle(Bukkit.getRegionScheduler().runDelayed(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks)));
+            return trackScheduledTask(Bukkit.getRegionScheduler().runDelayed(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks)));
         }
 
         @Override
         public TaskHandle submitRepeating(@NotNull Runnable task, long delayTicks, long periodTicks) {
-            return track(new RegionTaskHandle(Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks))));
+            return trackScheduledTask(Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, runnableToConsumer(task), toSafeTick(delayTicks), toSafeTick(periodTicks)));
         }
     }
 
     /**
-     * 包装实体调度器的返回值。实体调度器在实体已被移除(死亡、卸载等)时返回 null,
-     * 直接包成句柄会在后续 cancel()/isCancelled() 处抛 NPE, 这里换成 "未被调度" 的句柄。
+     * 把平台返回的任务包装成句柄并登记。
+     * 实体调度器在实体已被移除(死亡、卸载等)时返回 null, 直接包成句柄会在后续 cancel()/isCancelled()
+     * 处抛 NPE, 这里换成 "未被调度" 的句柄, 也没必要登记。
      */
-    private BukkitTaskHandle wrapEntityTask(ScheduledTask scheduledTask) {
+    private BukkitTaskHandle trackScheduledTask(@Nullable ScheduledTask scheduledTask) {
         if (scheduledTask == null) {
             return new UnscheduledTaskHandle(plugin);
         }
+        track(scheduledTask);
         return new RegionTaskHandle(scheduledTask);
     }
 
     /**
-     * 把定时任务登记进追踪集合, 以便 {@link #cancelAll()} 能覆盖到区域/实体任务。
+     * 弱引用登记一个区域/实体任务, 并顺带摘除已被回收的登记项。
      */
-    private TaskHandle track(BukkitTaskHandle handle) {
-        TrackedTaskHandle tracked = new TrackedTaskHandle(handle);
-        trackedHandles.add(tracked);
-        return tracked;
+    private void track(ScheduledTask scheduledTask) {
+        trackedTasks.add(new TrackedTask(scheduledTask, retiredTaskQueue));
+        purgeRetiredTasks();
+    }
+
+    /**
+     * 摘除已被回收的任务登记项。任务在结束前, 平台必然持有它的强引用, 因此这里的摘除只发生在任务已经结束之后。
+     */
+    private void purgeRetiredTasks() {
+        Reference<? extends ScheduledTask> retired;
+        while ((retired = retiredTaskQueue.poll()) != null) {
+            //队列里入队的就是注册时创建的那个 TrackedTask 实例, 按身份移除即可
+            trackedTasks.remove((TrackedTask) retired);
+        }
     }
 
     private Consumer<ScheduledTask> runnableToConsumer(Runnable runnable) {
@@ -212,41 +238,12 @@ public enum RegionizedScheduler implements BukkitScheduler, LifecycleTask {
     }
 
     /**
-     * 包装一个任务句柄, 在 cancel() 时自动从 trackedHandles 移除,
-     * 避免任务取消后仍被追踪导致内存泄漏。
+     * 一个任务登记项, 以弱引用持有平台任务。
      */
-    private final class TrackedTaskHandle implements BukkitTaskHandle {
+    private static final class TrackedTask extends WeakReference<ScheduledTask> {
 
-        private final BukkitTaskHandle delegate;
-
-        private TrackedTaskHandle(BukkitTaskHandle delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public void cancel() {
-            delegate.cancel();
-            trackedHandles.remove(this);
-        }
-
-        @Override
-        public boolean isCancelled() {
-            return delegate.isCancelled();
-        }
-
-        @Override
-        public @NotNull Plugin owner() {
-            return delegate.owner();
-        }
-
-        @Override
-        public Integer taskId() {
-            return delegate.taskId();
-        }
-
-        @Override
-        public @NotNull Object platformTask() {
-            return delegate.platformTask();
+        private TrackedTask(ScheduledTask task, ReferenceQueue<ScheduledTask> queue) {
+            super(task, queue);
         }
     }
 
