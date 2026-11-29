@@ -2,6 +2,7 @@ package crypticlib.database.dialect;
 
 import crypticlib.database.annotation.Field;
 import crypticlib.database.table.ColumnInfo;
+import crypticlib.database.table.IndexInfo;
 import crypticlib.database.table.TableInfo;
 
 import java.math.BigDecimal;
@@ -34,6 +35,26 @@ public abstract class AbstractDialect implements DatabaseDialect {
             sqlBuilder.append(")");
         }
 
+        sqlBuilder.append(")");
+        return sqlBuilder.toString();
+    }
+
+    @Override
+    public String generateCreateIndexSql(TableInfo tableInfo, IndexInfo indexInfo) {
+        StringBuilder sqlBuilder = new StringBuilder("CREATE ");
+        if (indexInfo.isUnique()) {
+            sqlBuilder.append("UNIQUE ");
+        }
+        sqlBuilder.append("INDEX ");
+        sqlBuilder.append(quoteIdentifier(indexInfo.getName()));
+        sqlBuilder.append(" ON ");
+        sqlBuilder.append(quoteIdentifier(tableInfo.getTableName()));
+        sqlBuilder.append(" (");
+        List<String> columns = indexInfo.getColumns();
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) sqlBuilder.append(", ");
+            sqlBuilder.append(quoteIdentifier(columns.get(i)));
+        }
         sqlBuilder.append(")");
         return sqlBuilder.toString();
     }

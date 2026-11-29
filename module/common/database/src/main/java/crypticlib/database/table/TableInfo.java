@@ -1,6 +1,7 @@
 package crypticlib.database.table;
 
 import crypticlib.database.annotation.Field;
+import crypticlib.database.annotation.Index;
 import crypticlib.database.annotation.Table;
 import crypticlib.util.ReflectionHelper;
 
@@ -32,12 +33,19 @@ public class TableInfo {
     private final ColumnInfo idColumn;
     private final List<ColumnInfo> nonIdColumns;
     private final List<ColumnInfo> insertColumns;
+    private final List<IndexInfo> indexes;
 
     public TableInfo(Class<?> entityClass, String tableName, List<ColumnInfo> columns, ColumnInfo idColumn) {
+        this(entityClass, tableName, columns, idColumn, List.of());
+    }
+
+    public TableInfo(Class<?> entityClass, String tableName, List<ColumnInfo> columns, ColumnInfo idColumn,
+                     List<IndexInfo> indexes) {
         this.entityClass = entityClass;
         this.tableName = tableName;
         this.columns = columns;
         this.idColumn = idColumn;
+        this.indexes = List.copyOf(indexes);
         this.nonIdColumns = new ArrayList<>();
         for (ColumnInfo column : columns) {
             if (!column.isId()) {
@@ -115,7 +123,63 @@ public class TableInfo {
                 + " has no primary key, mark one field with @Field(id = true)");
         }
 
-        return new TableInfo(entityClass, tableName, columns, idColumn);
+        return new TableInfo(entityClass, tableName, columns, idColumn,
+            parseIndexes(entityClass, tableAnnotation, tableName, columns));
+    }
+
+    /**
+     * 解析 {@link Table#indexes()} 声明的组合索引
+     */
+    private static List<IndexInfo> parseIndexes(Class<?> entityClass, Table tableAnnotation,
+                                                String tableName, List<ColumnInfo> columns) {
+        if (tableAnnotation == null || tableAnnotation.indexes().length == 0) {
+            return List.of();
+        }
+        List<IndexInfo> indexes = new ArrayList<>();
+        Set<String> indexNames = new HashSet<>();
+        for (Index indexAnnotation : tableAnnotation.indexes()) {
+            List<String> indexColumns = new ArrayList<>();
+            for (String declaredColumn : indexAnnotation.columns()) {
+                indexColumns.add(resolveIndexColumn(entityClass, columns, declaredColumn).getColumnName());
+            }
+            String indexName = indexAnnotation.name().isEmpty()
+                ? defaultIndexName(tableName, indexColumns, indexAnnotation.unique())
+                : indexAnnotation.name();
+            //索引名重复会让第二条 CREATE INDEX 直接报错, 在解析期就拒绝
+            if (!indexNames.add(indexName.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Entity class " + entityClass.getName()
+                    + " declares duplicate index name: " + indexName);
+            }
+            indexes.add(new IndexInfo(indexName, indexColumns, indexAnnotation.unique()));
+        }
+        return indexes;
+    }
+
+    /**
+     * 把索引声明里的列解析成列元数据
+     * <p>
+     * 先按数据库列名匹配，再按字段名匹配，因此 {@code columns = "player_uuid"} 与
+     * {@code columns = "playerUuid"} 指向同一列
+     */
+    private static ColumnInfo resolveIndexColumn(Class<?> entityClass, List<ColumnInfo> columns, String declaredColumn) {
+        for (ColumnInfo column : columns) {
+            if (column.getColumnName().equalsIgnoreCase(declaredColumn)) {
+                return column;
+            }
+        }
+        for (ColumnInfo column : columns) {
+            if (column.getField().getName().equalsIgnoreCase(declaredColumn)) {
+                return column;
+            }
+        }
+        throw new IllegalArgumentException("Index of entity class " + entityClass.getName()
+            + " references unknown column: " + declaredColumn);
+    }
+
+    private static String defaultIndexName(String tableName, List<String> columns, boolean unique) {
+        String name = (unique ? "uq_" : "idx_") + tableName + "_" + String.join("_", columns);
+        //MySQL 对索引名有 64 字符上限, 超出会被数据库拒绝
+        return name.length() > 64 ? name.substring(0, 64) : name;
     }
 
     public Class<?> getEntityClass() {
@@ -145,6 +209,13 @@ public class TableInfo {
      */
     public List<ColumnInfo> getInsertColumns() {
         return insertColumns;
+    }
+
+    /**
+     * 组合索引声明，保持注解里的声明顺序
+     */
+    public List<IndexInfo> getIndexes() {
+        return indexes;
     }
 
     /**

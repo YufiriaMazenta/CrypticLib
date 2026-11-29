@@ -1,6 +1,7 @@
 package crypticlib.database.dialect;
 
 import crypticlib.database.table.ColumnInfo;
+import crypticlib.database.table.IndexInfo;
 import crypticlib.database.table.TableInfo;
 
 import java.util.List;
@@ -47,6 +48,14 @@ public interface DatabaseDialect {
      * 生成建表 SQL
      */
     String generateCreateTableSql(TableInfo tableInfo);
+
+    /**
+     * 生成建索引 SQL
+     * <p>
+     * 语句不带 IF NOT EXISTS：各方言对该子句的支持不一致（MySQL 8 不支持），
+     * 是否已存在由 {@code TableUtils} 通过数据库元数据判断
+     */
+    String generateCreateIndexSql(TableInfo tableInfo, IndexInfo indexInfo);
 
     /**
      * 生成插入 SQL
