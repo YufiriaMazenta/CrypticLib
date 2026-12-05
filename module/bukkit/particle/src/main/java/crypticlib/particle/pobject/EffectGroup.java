@@ -1,6 +1,7 @@
 package crypticlib.particle.pobject;
 
 import com.google.common.collect.Lists;
+import crypticlib.particle.pobject.hit.ParticleHitResult;
 import crypticlib.particle.utils.matrix.Matrix;
 import crypticlib.particle.utils.matrix.Matrixs;
 import org.bukkit.Color;
@@ -11,6 +12,7 @@ import org.bukkit.entity.Entity;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -226,6 +228,51 @@ public class EffectGroup {
 
     public EffectGroup setColor(Color color) {
         effectList.forEach(effect -> effect.setColor(color));
+        return this;
+    }
+
+    /**
+     * 为组内所有特效统一设置命中检测半径
+     * <p>
+     * 注意: 该方法只作用于调用时已在组内的特效, 之后通过 addEffect 加入的特效需要单独配置。
+     *
+     * @param range 命中检测半径, 0 表示关闭
+     * @return {@link EffectGroup}
+     */
+    public EffectGroup setHitRange(double range) {
+        effectList.forEach(effect -> effect.setHitRange(range));
+        return this;
+    }
+
+    /**
+     * 为组内所有特效统一设置命中回调
+     *
+     * @param handler 命中回调
+     * @return {@link EffectGroup}
+     */
+    public EffectGroup onHit(Consumer<ParticleHitResult> handler) {
+        effectList.forEach(effect -> effect.onHit(handler));
+        return this;
+    }
+
+    /**
+     * 设置组内所有特效命中后是否停止渲染
+     *
+     * @param stopOnHit 是否停止
+     * @return {@link EffectGroup}
+     */
+    public EffectGroup setHitStopOnHit(boolean stopOnHit) {
+        effectList.forEach(effect -> effect.setHitStopOnHit(stopOnHit));
+        return this;
+    }
+
+    /**
+     * 清空组内所有特效的命中记账
+     *
+     * @return {@link EffectGroup}
+     */
+    public EffectGroup resetHitState() {
+        effectList.forEach(ParticleObject::resetHitState);
         return this;
     }
 

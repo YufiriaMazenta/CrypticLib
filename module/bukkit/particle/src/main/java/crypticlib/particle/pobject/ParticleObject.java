@@ -2,6 +2,8 @@ package crypticlib.particle.pobject;
 
 import crypticlib.CrypticLibBukkit;
 import crypticlib.MinecraftVersion;
+import crypticlib.particle.pobject.hit.HitDetector;
+import crypticlib.particle.pobject.hit.ParticleHitResult;
 import crypticlib.particle.utils.matrix.Matrix;
 import crypticlib.scheduler.CrypticLibRunnable;
 import crypticlib.scheduler.TaskHandle;
@@ -16,6 +18,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * 表示一个特效对象
@@ -25,11 +29,20 @@ import java.util.UUID;
 public abstract class ParticleObject {
 
     protected static final Particle REDSTONE;//因为1.20.5以上REDSTONE更名为DUST,需要做一些小小的兼容
+    /**
+     * 未显式指定范围时, {@link #onHit(Consumer)} 使用的默认判定半径
+     */
+    protected static final double DEFAULT_HIT_RANGE = 0.5D;
     protected Location originLocation;
 
     protected volatile ShowType showType = ShowType.NONE;
     protected volatile TaskHandle showTask;
-    protected long period;
+    /**
+     * 渲染周期, 单位为 tick
+     * <p>
+     * 必须为正: 0 会让调度器拒绝提交, 因此这里给出默认值, 而不是依赖每个子类记得设置。
+     */
+    protected long period = 20L;
     protected volatile boolean running = false;
 
     protected Particle particle;
@@ -51,6 +64,13 @@ public abstract class ParticleObject {
      * 表示该特效对象所拥有的矩阵
      */
     protected Matrix matrix;
+    /**
+     * 实体命中检测器
+     * <p>
+     * 所有形状最终都通过 {@link ParticleObject#spawnParticle(Location)} 发包,
+     * 检测挂在该方法上, 因此任意形状都具备"粒子打中实体"的能力。
+     */
+    protected final HitDetector hitDetector = new HitDetector();
 
     static {
         if (MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_20_5)) {
@@ -149,6 +169,7 @@ public abstract class ParticleObject {
      * 不再使用 2tick 延迟缓冲, 避免延迟窗口内重复调用导致定时器泄漏或关闭被静默撤销。
      */
     public void alwaysShow() {
+        hitDetector.resetStopState();
         turnOffTask();
         running = true;
         showTask = startShowTimer(() -> {
@@ -167,6 +188,7 @@ public abstract class ParticleObject {
      * 在异步线程调用可能与主线程并发出错, 使用者需自行确保安全。
      */
     public void alwaysShowAsync() {
+        hitDetector.resetStopState();
         turnOffTask();
         running = true;
         showTask = CrypticLibBukkit.scheduler().async().submitRepeating(() -> {
@@ -191,6 +213,7 @@ public abstract class ParticleObject {
             }
         }
         Playable playable = (Playable) this;
+        hitDetector.resetStopState();
         turnOffTask();
         running = true;
         showTask = startShowTimer(() -> {
@@ -217,6 +240,7 @@ public abstract class ParticleObject {
             }
         }
         Playable playable = (Playable) this;
+        hitDetector.resetStopState();
         turnOffTask();
         running = true;
         showTask = CrypticLibBukkit.scheduler().async().submitRepeating(() -> {
@@ -280,6 +304,118 @@ public abstract class ParticleObject {
      */
     public Matrix matrix() {
         return matrix;
+    }
+
+    /**
+     * 设置命中回调, 并自动启用命中检测
+     * <p>
+     * 每个粒子点都会以自己为中心做一次实体判定, 所以画出来的线条、圆周上的点都能命中经过的生物。
+     * 首次设置回调时若未指定范围, 会使用默认半径, 之后可用 {@link #setHitRange(double)} 调整。
+     * <pre>{@code
+     * new Star(origin, 2, 0.08)
+     *     .onHit(result -> result.entity().damage(2))
+     *     .setPeriod(2)
+     *     .alwaysShow();
+     * }</pre>
+     *
+     * @param handler 命中回调, 传 null 表示关闭检测
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject onHit(@Nullable Consumer<ParticleHitResult> handler) {
+        if (handler != null && hitDetector.range() <= 0D) {
+            hitDetector.setRange(DEFAULT_HIT_RANGE);
+        }
+        hitDetector.onHit(handler);
+        return this;
+    }
+
+    /**
+     * 设置命中判定半径
+     *
+     * @param range 半径, 0 表示关闭检测
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject setHitRange(double range) {
+        hitDetector.setRange(range);
+        return this;
+    }
+
+    /**
+     * 设置命中过滤器
+     * <p>
+     * 采用标准语义: 返回 {@code true} 表示该实体可以被命中。
+     *
+     * @param filter 过滤器
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject setHitFilter(@Nullable Predicate<Entity> filter) {
+        hitDetector.setFilter(filter);
+        return this;
+    }
+
+    /**
+     * 设置命中后是否停止渲染
+     *
+     * @param stopOnHit 是否停止
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject setHitStopOnHit(boolean stopOnHit) {
+        hitDetector.setStopOnHit(stopOnHit);
+        return this;
+    }
+
+    /**
+     * 设置是否对同一实体只触发一次
+     *
+     * @param oncePerEntity 是否只触发一次
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject setHitOncePerEntity(boolean oncePerEntity) {
+        hitDetector.setOncePerEntity(oncePerEntity);
+        return this;
+    }
+
+    /**
+     * 设置同一实体的命中冷却时间
+     *
+     * @param cooldownMillis 冷却毫秒数
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject setHitCooldownMillis(long cooldownMillis) {
+        hitDetector.setCooldownMillis(cooldownMillis);
+        return this;
+    }
+
+    /**
+     * 已命中的实体列表
+     *
+     * @return 不可变列表
+     */
+    public List<Entity> hitEntities() {
+        return hitDetector.hitEntities();
+    }
+
+    /**
+     * 清空命中列表与去重记录
+     *
+     * @return {@link ParticleObject}
+     */
+    public ParticleObject resetHitState() {
+        hitDetector.resetState();
+        return this;
+    }
+
+    /**
+     * 在粒子实际发射坐标处做一次命中检测
+     * <p>
+     * 只有配置了正数范围与命中回调时才会产生查询开销。
+     *
+     * @param showLocation 粒子实际发包的坐标
+     */
+    protected void detectHit(@NotNull Location showLocation) {
+        if (hitDetector.detect(showLocation, this)) {
+            turnOffTask();
+        }
     }
 
     /**
@@ -676,9 +812,11 @@ public abstract class ParticleObject {
         if (color != null) {
             Particle.DustOptions dust = new Particle.DustOptions(color, 1);
             location.getWorld().spawnParticle(REDSTONE, showLocation.getX(), showLocation.getY(), showLocation.getZ(), 0, offsetX, offsetY, offsetZ, 1, dust);
+            detectHit(showLocation);
             return;
         }
         location.getWorld().spawnParticle(particle, showLocation, count, offsetX, offsetY, offsetZ, extra, data);
+        detectHit(showLocation);
     }
 
     public void spawnColorParticle(Location location, int r, int g, int b) {
@@ -697,6 +835,7 @@ public abstract class ParticleObject {
 
         Particle.DustOptions dust = new Particle.DustOptions(Color.fromRGB(r, g, b), 1);
         location.getWorld().spawnParticle(REDSTONE, showLocation.getX(), showLocation.getY(), showLocation.getZ(), 0, r, g, b, 1, dust);
+        detectHit(showLocation);
     }
 
 }
