@@ -3,6 +3,8 @@ package crypticlib;
 import crypticlib.util.StringHelper;
 import org.bukkit.Bukkit;
 
+import java.util.Comparator;
+
 public enum MinecraftVersion {
 
     CURRENT(getCurrentVersion()),
@@ -51,8 +53,10 @@ public enum MinecraftVersion {
     V26_1_1(260101),
     V26_1_2(260102),
     V26_2(260200),
-    V26_3(260300);
+    V26_3(260300),
+    V26_4(260400);
 
+    private final static Comparator<MinecraftVersion> comparator = Comparator.comparingInt(version1 -> version1.version);
     private final int version;
 
     MinecraftVersion(int version) {
@@ -123,6 +127,10 @@ public enum MinecraftVersion {
 
     public static MinecraftVersion current() {
         return CURRENT;
+    }
+
+    public static Comparator<MinecraftVersion> comparator() {
+        return comparator;
     }
 
     private static int getCurrentVersion() {
